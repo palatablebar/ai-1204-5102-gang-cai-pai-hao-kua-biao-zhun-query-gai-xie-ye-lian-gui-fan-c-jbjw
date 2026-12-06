@@ -180,7 +180,8 @@ class EditionSQLiteStore:
                     accepted_grades_json TEXT NOT NULL,
                     intercepted_tickets_json TEXT NOT NULL,
                     beam_score REAL NOT NULL,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    source_results_json TEXT NOT NULL DEFAULT '[]'
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_replay_edition
@@ -189,6 +190,17 @@ class EditionSQLiteStore:
                     ON replay_ledger(query_id, edition_id);
                 """
             )
+            # Lightweight forward migration for databases created before the
+            # per-source (parallel grade) result contract existed.
+            ledger_columns = {
+                str(row["name"])
+                for row in conn.execute("PRAGMA table_info(replay_ledger)").fetchall()
+            }
+            if "source_results_json" not in ledger_columns:
+                conn.execute(
+                    "ALTER TABLE replay_ledger "
+                    "ADD COLUMN source_results_json TEXT NOT NULL DEFAULT '[]'"
+                )
 
     def journal_mode(self) -> str:
         """Inspect active SQLite journal mode (expected: wal)."""
@@ -488,6 +500,7 @@ class EditionSQLiteStore:
 
     def insert_replay_record(self, record: dict[str, Any]) -> None:
         """Persist a single rewrite audit record into the WAL replay ledger."""
+        source_results = record.get("source_results", []) or []
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE;")
             conn.execute(
@@ -495,8 +508,9 @@ class EditionSQLiteStore:
                 INSERT OR REPLACE INTO replay_ledger (
                     record_id, query_id, raw_query, edition_id, edition_hash,
                     lock_version, rewrite_expression, accepted_grades_json,
-                    intercepted_tickets_json, beam_score, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    intercepted_tickets_json, beam_score, created_at,
+                    source_results_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     str(record["record_id"]),
@@ -510,6 +524,7 @@ class EditionSQLiteStore:
                     json.dumps(record["intercepted_tickets"], ensure_ascii=False, allow_nan=False),
                     float(record["beam_score"]),
                     str(record.get("created_at") or utc_now_iso()),
+                    json.dumps(source_results, ensure_ascii=False, allow_nan=False),
                 ),
             )
             conn.execute("COMMIT;")
@@ -526,7 +541,8 @@ class EditionSQLiteStore:
                     """
                     SELECT record_id, query_id, raw_query, edition_id, edition_hash,
                            lock_version, rewrite_expression, accepted_grades_json,
-                           intercepted_tickets_json, beam_score, created_at
+                           intercepted_tickets_json, beam_score, created_at,
+                           source_results_json
                     FROM replay_ledger
                     WHERE edition_id = ?
                     ORDER BY created_at DESC, record_id ASC
@@ -539,7 +555,8 @@ class EditionSQLiteStore:
                     """
                     SELECT record_id, query_id, raw_query, edition_id, edition_hash,
                            lock_version, rewrite_expression, accepted_grades_json,
-                           intercepted_tickets_json, beam_score, created_at
+                           intercepted_tickets_json, beam_score, created_at,
+                           source_results_json
                     FROM replay_ledger
                     ORDER BY created_at DESC, record_id ASC
                     LIMIT ?
@@ -561,6 +578,7 @@ class EditionSQLiteStore:
                     "intercepted_tickets": json.loads(row["intercepted_tickets_json"]),
                     "beam_score": float(row["beam_score"]),
                     "created_at": str(row["created_at"]),
+                    "source_results": json.loads(row["source_results_json"] or "[]"),
                 }
             )
         return results

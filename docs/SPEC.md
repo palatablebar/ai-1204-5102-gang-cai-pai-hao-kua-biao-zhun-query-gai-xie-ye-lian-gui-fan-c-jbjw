@@ -40,6 +40,16 @@ core.edition_sqlite (SQLite WAL + CAS + 原子 JSON 落盘)
 - `best_expression`: 跨标准逻辑改写表达式，例如 `(GB:Q355B OR EN:S355JR OR ASTM:A572Gr50 OR JIS:SM490B) AND (t<=16.5mm) AND (ReH>=345MPa) AND (C<=0.2%)`。
 - `beam_candidates`: 经条件 `<EOS>` 概率与 Wu 长度归一化排序后的 Top-K 候选，任意路径内无重复牌号且全局状态集合去重。
 - `intercepted_tickets`: 当前版本下被安全门禁拦截的全部低标/跨族替代候选。
+- `source_grades`: 查询中出现的全部牌号提及（按原文顺序去重）；顶层 `canonical_grade`/`best_expression`/`accepted_grades`/`intercepted_tickets` 始终对应**首号主源**，保持单源契约向后兼容。
+- `source_results`: 分源结果元组，每个并列源牌号对应一个 `SourceRewriteResult`（见 2.4.1）。单牌号查询长度为 1 且与顶层投影逐字段一致；并列采购（`Q355B、Q345B 各100吨`，分隔符 `、，,；;/` 或连词 `和/与/及`，`各` 为分发量词信号）长度等于并列源数。
+- 并列源之间互不为替代候选：跨源牌号不会在彼此的候选池中被裁决，也不会产生 `source=A,candidate=B` 的降级单；显式替换/混配标记（`替换`/`替代`/`混配` 等）之后的牌号仍走主源候选拦截路径。
+
+### 2.4.1 分源改写结果 (`SourceRewriteResult`, M5)
+- 每个源牌号独立执行完整管线：M2 等价类展开 → M4 以**该源自己的**分厚度屈服折减曲线、冲击温/功额定与化学上限合并查询约束裁决 → M5 束搜索生成该源表达式。
+- 字段包含 `source_grade`、`canonical_grade`、`best_expression`、`accepted_grades`、`beam_candidates`、`intercepted_tickets`（该源专属拦截单）、`warnings`、`thickness_mm`、`impact_temp_c`、`impact_joules`、`chemistry_limits`、`candidate_grades`。
+- 查询级厚度/冲击/化学约束对每个源分别套用：同一候选在源 A 下通过、在源 B 下被硬门禁拦截时，候选保留在 A 的 `accepted_grades`/表达式中，并在 B 的 `intercepted_tickets` 中留单（票的 `source_grade` 为 B，含按 B 厚度折减后的两侧屈服值）。
+- 某源牌号在当前词典版本缺失时，该源返回空表达式与 `grade_absent_in_edition:<grade>:<edition>` 警告，不影响其他源；`RewriteResult.to_dict()` 额外提供 `per_source_results` 别名与 `all_intercepted_tickets` 展平拦截单。
+- M7 审计台账 `replay_ledger.source_results_json` 列持久化全部分源结果（含拦截单），旧库经 `ALTER TABLE` 轻量迁移。
 
 ### 2.5 版本切流与评估报告 (`RolloutStateView` / `RolloutEvalReport`, M6)
 - `lock_version`: 每次 CAS 切换严格单调自增，并发陈旧写入触发 `OptimisticLockConflictError`（HTTP 409 / CLI 退出码 2）。
@@ -60,7 +70,7 @@ core.edition_sqlite (SQLite WAL + CAS + 原子 JSON 落盘)
 | GET | `/api/v1/ledger` | 查询已持久化审计台账（支持 `?edition=&limit=`） | 200 |
 | POST | `/api/v1/lexer/analyze` | 词法切分并返回原文精确 Offset 高亮区间 | 200 / 400 |
 | POST | `/api/v1/guard/check` | 单对牌号替代屈服下限与安全门禁裁决 | 200 / 400 |
-| POST | `/api/v1/rewrite` | 端到端查询改写并写入 WAL 审计台账 | 200 / 400 |
+| POST | `/api/v1/rewrite` | 端到端查询改写并写入 WAL 审计台账；并列钢号返回 `rewrite.source_results` 分源结果与各源拦截单 | 200 / 400 |
 | POST | `/api/v1/rollout/switch` | 基于 `expected_version` 的 CAS 词典版本切流 | 200 / 409 / 400 |
 | POST | `/api/v1/rollout/evaluate` | 空查询/零命中安全的离线指标评估与门禁裁决 | 200 / 400 |
 | POST | `/api/v1/replay/diff` | 同一采购查询在两个标准版本下的确定性差异复核 | 200 / 400 |

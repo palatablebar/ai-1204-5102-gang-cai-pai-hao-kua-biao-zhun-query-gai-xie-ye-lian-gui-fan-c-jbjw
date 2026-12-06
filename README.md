@@ -10,6 +10,7 @@
 - **七个物理隔离领域子包**：`alloy_lexer`、`standard_crosswalk`、`smelt_dict_store`、`yield_floor_guard`、`beam_rewrite_engine`、`rollout_window_mgr`、`grade_replay_ledger`，严格遵循无环依赖图（DAG）与公开门面通信。
 - **SQLite WAL 跨模块状态传播**：词典版本通过 CAS 乐观锁在 SQLite WAL 中切流后，自动触发基于 `(edition_id, edition_hash)` 的缓存失效、等价类刷新、屈服强度下限更新与审计台账留痕。
 - **安全与数值不变式**：字符级原文 Offset 对齐、并查集顺序无关代表元、硬安全门禁不可被相似度覆盖、束搜索防环与长度归一化、最大值平移数值稳定 `logsumexp`/`softmax`、空查询/零命中零分母保护。
+- **并列采购分源改写**：`Q355B、Q345B 各100吨` 一类枚举查询把每个并列钢号各自保留为源牌号（而非把后号误当替代候选拦截）；厚度折减、冲击温/功与化学上限按每个源自己的词典规范分别套裁，输出 `source_results` 分源表达式与各源拦截单——同一候选只在一个源下通过时，另一个源仍留拦截单；显式 `替换`/`混配` 表述仍走主源候选门禁。
 
 ## 目录结构
 
@@ -56,6 +57,9 @@ PYTHONPATH=src python3 -m steel_grade_query.cli degraded
 
 # 单条查询改写
 PYTHONPATH=src python3 -m steel_grade_query.cli rewrite --query "桥梁用钢 Ｑ３５５Ｄ t=24mm -20℃冲击≥34J S≤0.025%"
+
+# 并列采购：Q355B、Q345B 各自作为源牌号，返回 source_results 分源结果与各源拦截单
+PYTHONPATH=src python3 -m steel_grade_query.cli rewrite --query "Q355B、Q345B 各100吨"
 
 # 跨版本确定性复核对比
 PYTHONPATH=src python3 -m steel_grade_query.cli replay-diff --query "建筑钢结构 Q355B δ=14mm" --baseline GB1591-2008 --candidate GB1591-2018

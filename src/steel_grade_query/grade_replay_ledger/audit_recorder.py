@@ -25,6 +25,7 @@ def build_audit_entry(result: RewriteResult, created_at: str | None = None) -> R
     ).encode("utf-8")
     record_id = f"AUD-{hashlib.sha256(key_material).hexdigest()[:14].upper()}"
     tickets = tuple(ticket.to_dict() for ticket in result.intercepted_tickets)
+    source_results = tuple(source.to_dict() for source in result.source_results)
     return ReplayAuditEntry(
         record_id=record_id,
         query_id=result.query_id,
@@ -37,6 +38,7 @@ def build_audit_entry(result: RewriteResult, created_at: str | None = None) -> R
         intercepted_tickets=tickets,
         beam_score=result.best_score,
         created_at=ts,
+        source_results=source_results,
     )
 
 
@@ -54,6 +56,7 @@ def fetch_audit_entries(
     raw_rows = store.list_replay_records(edition_id=edition_id, limit=limit)
     entries: list[ReplayAuditEntry] = []
     for row in raw_rows:
+        source_results = tuple(row.get("source_results", ()) or ())
         entries.append(
             ReplayAuditEntry(
                 record_id=str(row["record_id"]),
@@ -67,6 +70,7 @@ def fetch_audit_entries(
                 intercepted_tickets=tuple(row["intercepted_tickets"]),
                 beam_score=float(row["beam_score"]),
                 created_at=str(row["created_at"]),
+                source_results=source_results,
             )
         )
     return entries

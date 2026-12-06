@@ -21,6 +21,7 @@ class ReplayAuditEntry:
     intercepted_tickets: tuple[dict[str, Any], ...]
     beam_score: float
     created_at: str
+    source_results: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -35,6 +36,7 @@ class ReplayAuditEntry:
             "intercepted_tickets": list(self.intercepted_tickets),
             "beam_score": round(self.beam_score, 6),
             "created_at": self.created_at,
+            "source_results": [dict(item) for item in self.source_results],
         }
 
 

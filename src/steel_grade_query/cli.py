@@ -144,6 +144,8 @@ def _execute_demo(db_path: Path, config_path: str | Path | None) -> dict[str, An
                 "accepted_grades": list(res.accepted_grades),
                 "intercepted_count": len(res.intercepted_tickets),
                 "intercepted_tickets": [t.to_dict() for t in res.intercepted_tickets],
+                "source_count": len(res.source_results),
+                "source_results": [item.to_dict() for item in res.source_results],
             }
         )
         forbidden = set(item.get("forbidden_downgrades", []))
@@ -223,6 +225,8 @@ def _execute_degraded(db_path: Path, config_path: str | Path | None) -> dict[str
                 "best_expression": res.best_expression,
                 "accepted_grades": list(res.accepted_grades),
                 "intercepted_tickets": [t.to_dict() for t in res.intercepted_tickets],
+                "source_count": len(res.source_results),
+                "source_results": [item.to_dict() for item in res.source_results],
                 "warnings": list(res.warnings),
             }
         )
